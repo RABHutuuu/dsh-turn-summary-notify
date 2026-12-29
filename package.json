@@ -1,0 +1,38 @@
+{
+  "name": "@local/dsh-turn-summary-notify",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Turn-completion notifications that show the conversation, the task, and a short result excerpt. Requires the dsh-system-notification service.",
+  "license": "MIT",
+  "icon": "./icon.svg",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "files": [
+    "index.js",
+    "summary.js",
+    "cordis.patch.yml",
+    "icon.svg",
+    "locale/*.json",
+    "docs",
+    "tests",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "dsh": "^0.4.0-rc.1"
+  }
+}

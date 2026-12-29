@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "完成摘要通知",
+    "description": "DSH 回复完成时用系统通知显示会话名、本轮任务和一小段结果摘要。需要先启用「系统通知」插件。",
+    "detail": "docs/DETAIL.md"
+  }
+}

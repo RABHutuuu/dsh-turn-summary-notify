@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Completion summary notifications",
+    "description": "A system notification when a DSH reply finishes, showing the conversation, the task, and a short result excerpt. Requires the System notifications plugin.",
+    "detail": "docs/DETAIL.md"
+  }
+}

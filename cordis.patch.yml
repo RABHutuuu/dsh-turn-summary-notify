@@ -1,0 +1,10 @@
+# Host-only companion to dsh-system-notification. Its row takes the settings in
+# config; the Host half registers as a notification caller when the service is
+# available.
+- insert:
+    - id: dsh-turn-summary-notify
+      name: '@local/dsh-turn-summary-notify'
+      config:
+        maxRequestChars: 56
+        maxResultChars: 150
+        announceOnStart: false
