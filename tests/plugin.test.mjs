@@ -132,3 +132,94 @@ test('a plugin loaded mid-turn recovers the task from the session log', () => {
   assert.match(sent[0].body, /重载前提出的任务/);
   assert.match(sent[0].body, /重载后完成的结果/);
 });
+
+test('announceOnStart sends one startup notification', () => {
+  const { ctx, sent, dispose } = makeContext();
+  apply(ctx, { announceOnStart: true });
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].title, /已启用/);
+  dispose();
+});
+
+test('a failing registerCaller is reported without subscribing handlers', () => {
+  const warnings = [];
+  let subscribed = false;
+  const ctx = {
+    systemNotifications: { registerCaller() { throw new Error('boom'); } },
+    on() { subscribed = true; },
+    effect(fn) { return fn(); },
+    logger: { warn(msg) { warnings.push(msg); } },
+  };
+  assert.doesNotThrow(() => apply(ctx, {}));
+  assert.equal(subscribed, false);
+  assert.match(warnings.join('\n'), /boom/);
+});
+
+test('a failed notification delivery is logged, not thrown', () => {
+  const warnings = [];
+  const handlers = [];
+  let payloads = 0;
+  const ctx = {
+    systemNotifications: {
+      registerCaller() {
+        return {
+          notify() {
+            payloads += 1;
+            return { ok: false, reason: 'no recipients' };
+          },
+          dispose() {},
+        };
+      },
+    },
+    get: () => ({ get: () => ({ title: '会话' }) }),
+    on(type, fn) { handlers.push(fn); },
+    effect(fn) { return fn(); },
+    logger: { warn(msg) { warnings.push(msg); } },
+  };
+  apply(ctx, {});
+  handlers[0]({ id: 's', header: {} }, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } });
+  assert.equal(payloads, 1);
+  assert.match(warnings.join('\n'), /no recipients/);
+});
+
+test('turn end merges live state with the replayed snapshot instead of overwriting it', () => {
+  const { ctx, sent, emitSession, dispose } = makeContext();
+  apply(ctx, {});
+  const session = {
+    id: 's5',
+    header: {},
+    snapshotEvents: () => [
+      { type: 'turn/start', seq: 10, data: { turn: 3 } },
+      { type: 'user/message', seq: 11, data: textMessage('重载前的任务') },
+      { type: 'assistant/message', seq: 12, data: { turn: 3, message: { content: [{ type: 'text', text: '重载前的旧结果' }] } } },
+      { type: 'turn/end', seq: 13, data: { turn: 3, reason: { kind: 'completed' } } },
+    ],
+  };
+
+  emitSession(session, {
+    type: 'assistant/message',
+    seq: 14,
+    data: { turn: 3, message: { content: [{ type: 'text', text: '重载后的新结果' }] } },
+  });
+  emitSession(session, { type: 'turn/end', seq: 15, data: { turn: 3, reason: { kind: 'completed' } } });
+
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].body, /重载前的任务/);
+  assert.match(sent[0].body, /重载后的新结果/);
+  assert.doesNotMatch(sent[0].body, /重载前的旧结果/);
+  dispose();
+});
+
+test('tool calls from another turn do not count toward the current turn', () => {
+  const { ctx, sent, emitSession, dispose } = makeContext();
+  apply(ctx, {});
+  const session = { id: 's6', header: {} };
+
+  emitSession(session, { type: 'turn/start', data: { turn: 2 } });
+  emitSession(session, { type: 'tool/call', data: { turn: 3, callId: 'c1', name: 'bash' } });
+  emitSession(session, { type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } });
+
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].body, '本轮回复已完成。');
+  dispose();
+});

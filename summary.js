@@ -12,6 +12,8 @@ export const DEFAULT_OPTIONS = Object.freeze({
 });
 
 function clampInteger(value, fallback, min, max) {
+  if (typeof value !== 'number' && typeof value !== 'string') return fallback;
+  if (typeof value === 'string' && value.trim() === '') return fallback;
   const number = typeof value === 'number' ? value : Number(value);
   if (!Number.isFinite(number)) return fallback;
   return Math.max(min, Math.min(max, Math.trunc(number)));
@@ -30,9 +32,11 @@ export function normaliseOptions(input) {
 /** Clip to a Unicode-code-point budget, marking the cut with a single ellipsis. */
 export function clipText(value, maxChars) {
   if (typeof value !== 'string' || value.length === 0) return '';
+  const limit = typeof maxChars === 'number' && Number.isFinite(maxChars) ? Math.floor(maxChars) : 0;
+  if (limit <= 0) return '';
   const chars = Array.from(value);
-  if (chars.length <= maxChars) return value;
-  return `${chars.slice(0, Math.max(0, maxChars - 1)).join('')}…`;
+  if (chars.length <= limit) return value;
+  return `${chars.slice(0, limit - 1).join('')}…`;
 }
 
 /** Collapse all whitespace so a notification is not given arbitrary line breaks. */
@@ -50,10 +54,11 @@ export function stripFormatting(value) {
     .replace(/```[\s\S]*?```/gu, ' [代码] ')
     .replace(/`([^`\n]+)`/gu, '$1')
     .replace(/!\[[^\]]*\]\([^)]*\)/gu, '')
-    .replace(/\[([^\]]+)\]\([^)]*\)/gu, '$1')
-    .replace(/(\*\*|__)(.*?)\1/gu, '$2')
+    .replace(/\[([^\]]+)\]\((?:[^()]|\([^()]*\))*\)/gu, '$1')
+    .replace(/\*\*(?=\S)([\s\S]*?\S)\*\*/gu, '$1')
     .replace(/^#{1,6}\s+/gmu, '')
     .replace(/^\s*[-*+]\s+/gmu, '')
+    .replace(/^\s*\d+[.)]\s+/gmu, '')
     .replace(/^\s*>\s?/gmu, '');
 }
 
@@ -130,7 +135,10 @@ export function stepTurnState(previous, event) {
   }
 
   if (event.type === 'tool/call') {
-    const state = previous ?? createTurnState();
+    const turn = event.data?.turn;
+    let state = previous;
+    if (!state) state = createTurnState(turn ?? null);
+    else if (state.turn !== null && turn !== undefined && state.turn !== turn) return state;
     state.toolCalls += 1;
     return state;
   }
@@ -174,8 +182,6 @@ export function buildNotification(input = {}) {
   const options = input.options ?? DEFAULT_OPTIONS;
   const request = clipText(oneLine(stripFormatting(input.request ?? '')), options.maxRequestChars);
   const result = clipText(oneLine(stripFormatting(input.result ?? '')), options.maxResultChars);
-  const reasons = Array.isArray(input.reasons) ? input.reasons : [];
-  const firstReason = reasons.find(reason => typeof reason === 'string' && reason.trim() !== '');
 
   const parts = [];
   if (request) parts.push(`工作：${request}`);
@@ -187,9 +193,8 @@ export function buildNotification(input = {}) {
 
   const titleSource = oneLine(stripFormatting(input.sessionTitle ?? ''))
     || clipText(request, 28)
-    || clipText(oneLine(firstReason ?? ''), 28)
     || '未命名会话';
   const title = clipText(`回复完成 · ${titleSource}`, 120);
-  const body = parts.join('\n').slice(0, 2000);
+  const body = clipText(parts.join('\n'), 2000);
   return { title, body };
 }

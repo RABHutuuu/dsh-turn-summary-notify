@@ -139,3 +139,52 @@ test('the config values are clamped to safe display limits', () => {
   assert.match(fallback.body, /4 次工具调用/);
   assert.match(fallback.title, /未命名会话/);
 });
+
+test('normaliseOptions treats null, empty, boolean and NaN values as invalid', () => {
+  for (const bad of [null, undefined, '', '   ', false, true, NaN, 'abc', {}, []]) {
+    assert.deepEqual(
+      normaliseOptions({ maxRequestChars: bad, maxResultChars: bad, announceOnStart: bad }),
+      { ...DEFAULT_OPTIONS, announceOnStart: bad === true },
+    );
+  }
+  assert.deepEqual(normaliseOptions({ maxRequestChars: '12.9', maxResultChars: ' 30 ', announceOnStart: 'true' }), {
+    maxRequestChars: 12,
+    maxResultChars: 30,
+    announceOnStart: false,
+  });
+});
+
+test('clipText handles non-positive budgets without returning a lone ellipsis', () => {
+  assert.equal(clipText('abc', 0), '');
+  assert.equal(clipText('abc', -3), '');
+  assert.equal(clipText('abc', 1), '…');
+  assert.equal(clipText('abc', 2), 'a…');
+  assert.equal(clipText('abc', 3), 'abc');
+});
+
+test('stepTurnState ignores tool calls from another turn', () => {
+  let state = stepTurnState(undefined, { type: 'turn/start', data: { turn: 3 } });
+  state = stepTurnState(state, { type: 'tool/call', data: { turn: 4, callId: 'c1', name: 'bash' } });
+  assert.equal(state.toolCalls, 0);
+  state = stepTurnState(state, { type: 'tool/call', data: { turn: 3, callId: 'c2', name: 'bash' } });
+  assert.equal(state.toolCalls, 1);
+});
+
+test('formatting cleanup keeps identifier underscores and handles nested link parentheses', () => {
+  assert.equal(stripFormatting('调用 __init__ 和 __main__'), '调用 __init__ 和 __main__');
+  assert.equal(stripFormatting('**重点**'), '重点');
+  assert.equal(stripFormatting('1. 第一项'), '第一项');
+  assert.equal(stripFormatting('[文档](https://example.test/a_(b))'), '文档');
+});
+
+test('buildNotification clips at 2000 code points without splitting surrogate pairs', () => {
+  const emoji = '😀';
+  const built = buildNotification({
+    request: emoji.repeat(1000),
+    result: emoji.repeat(1000),
+    options: { maxRequestChars: 1000, maxResultChars: 1000 },
+  });
+  assert.equal(Array.from(built.body).length, 2000);
+  assert.equal(built.body.isWellFormed(), true);
+  assert.ok(built.body.endsWith('…'));
+});

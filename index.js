@@ -46,7 +46,7 @@ function sessionKeyOf(session) {
 
 /**
  * @param {object} ctx - Host plugin context.
- * @param {{ maxRequestChars?: number, maxResultChars?: number }} [config]
+ * @param {{ maxRequestChars?: number, maxResultChars?: number, announceOnStart?: boolean }} [config]
  */
 export function apply(ctx, config = {}) {
   const options = normaliseOptions(config);
@@ -72,6 +72,11 @@ export function apply(ctx, config = {}) {
   // In-memory only: a notification is useful only while its turn is live, so
   // there is nothing worth persisting or replaying after a restart.
   const turns = new Map();
+  const MAX_TRACKED_SESSIONS = 200;
+
+  ctx.effect(() => () => {
+    turns.clear();
+  });
 
   ctx.on('session/event', (session, event) => {
     if (!session || event === null || typeof event !== 'object') return;
@@ -86,10 +91,17 @@ export function apply(ctx, config = {}) {
         turns.delete(key);
         if (event.data?.reason?.kind !== 'completed') return;
         if (state && state.turn !== null && event.data?.turn !== undefined && state.turn !== event.data.turn) return;
-        if (!state?.request) {
+        if (!state?.request || !state?.result) {
           try {
             const recovered = replayTurnState(session.snapshotEvents?.(), event.data?.turn, event.seq);
-            if (recovered) state = recovered;
+            if (recovered) {
+              state = {
+                turn: state?.turn ?? recovered.turn,
+                request: state?.request || recovered.request,
+                result: state?.result || recovered.result,
+                toolCalls: Math.max(state?.toolCalls ?? 0, recovered.toolCalls ?? 0),
+              };
+            }
           } catch (error) {
             warn(ctx, `cannot recover turn summary: ${error instanceof Error ? error.message : String(error)}`);
           }
@@ -111,7 +123,13 @@ export function apply(ctx, config = {}) {
       }
 
       const next = stepTurnState(turns.get(key), event);
-      if (next) turns.set(key, next);
+      if (next) {
+        if (!turns.has(key) && turns.size >= MAX_TRACKED_SESSIONS) {
+          const oldest = turns.keys().next().value;
+          if (oldest !== undefined) turns.delete(oldest);
+        }
+        turns.set(key, next);
+      }
     } catch (error) {
       warn(ctx, `cannot handle ${event.type ?? 'session event'}: ${error instanceof Error ? error.message : String(error)}`);
     }
