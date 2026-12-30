@@ -30,6 +30,17 @@ function warn(ctx, message) {
   }
 }
 
+function notifySafely(ctx, caller, payload) {
+  try {
+    const outcome = caller.notify(payload);
+    if (!outcome?.ok) {
+      warn(ctx, `notification not delivered (${outcome?.reason ?? 'unknown'})`);
+    }
+  } catch (error) {
+    warn(ctx, `cannot send notification: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 function titleOf(ctx, session) {
   try {
     const title = ctx.get('sessionTitle')?.get(session)?.title;
@@ -63,7 +74,7 @@ export function apply(ctx, config = {}) {
   });
 
   if (options.announceOnStart) {
-    caller.notify({
+    notifySafely(ctx, caller, {
       title: '完成摘要通知已启用',
       body: '下一次回复完成时，会显示会话名、本轮任务和一小段回答摘要。',
     });
@@ -91,12 +102,13 @@ export function apply(ctx, config = {}) {
         turns.delete(key);
         if (event.data?.reason?.kind !== 'completed') return;
         if (state && state.turn !== null && event.data?.turn !== undefined && state.turn !== event.data.turn) return;
-        if (!state?.request || !state?.result) {
+        if (!state?.fromStart) {
           try {
             const recovered = replayTurnState(session.snapshotEvents?.(), event.data?.turn, event.seq);
             if (recovered) {
               state = {
                 turn: state?.turn ?? recovered.turn,
+                fromStart: state?.fromStart || recovered.fromStart,
                 request: state?.request || recovered.request,
                 result: state?.result || recovered.result,
                 toolCalls: Math.max(state?.toolCalls ?? 0, recovered.toolCalls ?? 0),
@@ -115,10 +127,7 @@ export function apply(ctx, config = {}) {
           toolCalls: state.toolCalls,
           options,
         });
-        const outcome = caller.notify({ title, body });
-        if (!outcome?.ok) {
-          warn(ctx, `notification not delivered (${outcome?.reason ?? 'unknown'})`);
-        }
+        notifySafely(ctx, caller, { title, body });
         return;
       }
 

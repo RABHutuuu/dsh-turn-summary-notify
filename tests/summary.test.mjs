@@ -68,7 +68,7 @@ test('a new turn resets the accumulator', () => {
   let state = createTurnState(1);
   state = stepTurnState(state, { type: 'user/message', data: userMessage('旧任务') });
   state = stepTurnState(state, { type: 'turn/start', data: { turn: 2 } });
-  assert.deepEqual(state, createTurnState(2));
+  assert.deepEqual(state, createTurnState(2, true));
 });
 
 test('replayTurnState rebuilds the turn before a mid-turn plugin reload', () => {

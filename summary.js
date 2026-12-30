@@ -91,9 +91,10 @@ export function isSubagent(session) {
 }
 
 /** Per-session, in-memory, non-durable accumulator for the current turn. */
-export function createTurnState(turn = null) {
+export function createTurnState(turn = null, fromStart = false) {
   return {
     turn,
+    fromStart,
     request: '',
     result: '',
     toolCalls: 0,
@@ -108,7 +109,7 @@ export function stepTurnState(previous, event) {
   if (event === null || typeof event !== 'object') return previous;
 
   if (event.type === 'turn/start') {
-    return createTurnState(event.data?.turn ?? null);
+    return createTurnState(event.data?.turn ?? null, true);
   }
 
   if (event.type === 'user/message') {

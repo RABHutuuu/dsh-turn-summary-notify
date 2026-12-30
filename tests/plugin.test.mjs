@@ -223,3 +223,53 @@ test('tool calls from another turn do not count toward the current turn', () => 
   assert.equal(sent[0].body, '本轮回复已完成。');
   dispose();
 });
+
+test('a throwing startup notification does not block event subscription', () => {
+  const warnings = [];
+  let subscribed = false;
+  let payloads = 0;
+  const ctx = {
+    systemNotifications: {
+      registerCaller() {
+        return {
+          notify() {
+            payloads += 1;
+            throw new Error('startup notify boom');
+          },
+          dispose() {},
+        };
+      },
+    },
+    on() { subscribed = true; },
+    effect(fn) { return fn(); },
+    logger: { warn(msg) { warnings.push(msg); } },
+  };
+
+  assert.doesNotThrow(() => apply(ctx, { announceOnStart: true }));
+  assert.equal(payloads, 1);
+  assert.equal(subscribed, true);
+  assert.match(warnings.join('\n'), /startup notify boom/);
+});
+
+test('a turn seen from its start does not scan the session snapshot at turn end', () => {
+  const { ctx, sent, emitSession, dispose } = makeContext();
+  apply(ctx, {});
+  let snapshots = 0;
+  const session = {
+    id: 's7',
+    header: {},
+    snapshotEvents() {
+      snapshots += 1;
+      return [];
+    },
+  };
+
+  emitSession(session, { type: 'turn/start', data: { turn: 7 } });
+  emitSession(session, { type: 'tool/call', data: { turn: 7, callId: 'c1', name: 'bash' } });
+  emitSession(session, { type: 'turn/end', data: { turn: 7, reason: { kind: 'completed' } } });
+
+  assert.equal(snapshots, 0);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].body, '本轮回复已完成（1 次工具调用）。');
+  dispose();
+});
